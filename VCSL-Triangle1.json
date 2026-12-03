@@ -1,0 +1,24 @@
+{
+  "source": {
+    "repository": "https://github.com/sgossner/VCSL",
+    "commit": "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e",
+    "directory": "Idiophones/Struck Idiophones/Triangles/Legacy/1/"
+  },
+  "license": {
+    "id": "CC0-1.0",
+    "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+  },
+  "files": {
+    "triangle1_hit_mp.wav": "904380c122e0567ae46863933867b7fef4c585ebbdfbe3e50d40ce154ba93fe3",
+    "triangle1_hit_mp_muted1.wav": "5e5e93decb719d2d005819057e698831a374017d3fe6e7c49be39750386c3ad5",
+    "triangle1_roll.wav": "28d0eef5250d8cd63b58bbde3ebd002877ba295db322bb616ce5d0300a6a932d"
+  },
+  "embedded": [
+    "triangle1_hit_mp.wav",
+    "triangle1_hit_mp_muted1.wav"
+  ],
+  "reference_only": [
+    "triangle1_roll.wav"
+  ],
+  "processing": "Stereo 44.1 kHz, transient-onset crop to 300 ms, fade, PCM16, recorded relative levels."
+}
