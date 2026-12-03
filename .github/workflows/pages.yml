@@ -1,0 +1,115 @@
+name: Onigiri Studio public Pages
+on:
+  workflow_dispatch:
+    inputs:
+      main_commit:
+        description: Verified main commit
+        type: string
+        required: true
+      beta_commit:
+        description: Verified beta commit
+        type: string
+        required: true
+      stable_html_sha256:
+        description: Verified stable HTML SHA-256 or bootstrap
+        type: string
+        required: true
+      deploy:
+        description: Deploy the verified bundle
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: pages
+  cancel-in-progress: false
+  queue: max
+jobs:
+  assemble:
+    if: github.ref == 'refs/heads/main' && github.event.repository.id == 1482219656 && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: stable
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/beta
+          path: beta
+          persist-credentials: false
+      - name: Verify and assemble stable and beta
+        env:
+          MAIN: ${{ inputs.main_commit }}
+          BETA: ${{ inputs.beta_commit }}
+          DIGEST: ${{ inputs.stable_html_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$MAIN" =~ ^[0-9a-f]{40}$ && "$BETA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git -C stable rev-parse HEAD)" = "$MAIN"
+          test "$(git -C beta rev-parse HEAD)" = "$BETA"
+          python3 - <<'PY'
+          import hashlib,json,os,re,subprocess
+          from pathlib import Path
+          out=Path(os.environ['RUNNER_TEMP'])/'site'
+          out.mkdir()
+          expected=os.environ['DIGEST']
+          names={'index.html','Onigiri-Studio.html','LICENSE','ASSET-LICENSES.md','VCSL-CC0-LICENSE.txt','VCSL-Triangle1.json'}
+          def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
+          def tree(repo):
+              entries=subprocess.check_output(['git','-C',repo,'ls-tree','-rz','--full-tree','HEAD']).split(b'\0')
+              return {tail.decode(): meta.split()[0] for x in entries if x for meta,tail in [x.split(b'\t',1)]}
+          def gather(repo,prefix,dst,stable=False):
+              for path,mode in tree(repo).items():
+                  if prefix and not path.startswith(prefix): continue
+                  rel=path[len(prefix):]
+                  archive=re.fullmatch(r'v/v[0-9]+\.[0-9]+\.[0-9]+/([^/]+)',rel)
+                  if not (rel in names or (stable and (rel=='.nojekyll' or (archive and archive[1] in names)))):
+                      raise SystemExit('Unclassified deploy path: '+rel)
+                  src=Path(repo)/path
+                  if mode!=b'100644' or src.is_symlink() or not src.is_file(): raise SystemExit('Unsafe file: '+rel)
+                  dest=dst/rel
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  dest.write_bytes(src.read_bytes())
+          def verify(path):
+              for n in names:
+                  if not (path/n).is_file() or not (path/n).stat().st_size: raise SystemExit('Missing '+n)
+              if sha(path/'index.html')!=sha(path/'Onigiri-Studio.html'): raise SystemExit('HTML mismatch')
+              if json.loads((path/'VCSL-Triangle1.json').read_text())['license'] != {'id':'CC0-1.0','sha256':sha(path/'VCSL-CC0-LICENSE.txt')}:
+                  raise SystemExit('License mismatch')
+          gather('beta','',out/'beta')
+          verify(out/'beta')
+          if expected=='bootstrap':
+              if any(n.startswith(('pages/','site/')) or n in {'pages','site'} for n in tree('stable')):
+                  raise SystemExit('Beta-only bootstrap is no longer allowed')
+              (out/'index.html').write_text('<!doctype html><html lang="ja"><meta charset="utf-8"><title>おにぎりスタジオ</title><h1>おにぎりスタジオ</h1><p>正式版は準備中です。</p><a href="beta/">ベータ版を試聴</a></html>',encoding='utf-8')
+              (out/'.nojekyll').touch()
+          else:
+              gather('stable','site/',out,True)
+              if not (out/'.nojekyll').is_file(): raise SystemExit('Missing .nojekyll')
+              verify(out)
+              for folder in (out/'v').glob('*'): verify(folder)
+              if not re.fullmatch('[0-9a-f]{64}',expected) or sha(out/'Onigiri-Studio.html')!=expected:
+                  raise SystemExit('Stable HTML is not the verified release')
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+  deploy:
+    if: inputs.deploy && vars.PAGES_DEPLOY == 'true'
+    needs: assemble
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
